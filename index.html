@@ -93,6 +93,26 @@
     #bar button { height: 38px; padding: 0 10px; }
     #preview { width: 112px; }
   }
+  @media (max-height: 480px) {
+    #bar { font-size: 12px; gap: 4px 10px; padding-top: 5px; padding-bottom: calc(5px + env(safe-area-inset-bottom)); }
+    #bar button { height: 32px; padding: 0 9px; font-size: 12px; }
+    #chip { min-width: 78px; font-size: 13px; }
+    #preview { width: 104px; }
+    #start { align-items: flex-start; }
+    ol.how { margin-top: 14px; } ol.how li { padding: 8px 0; font-size: 14px; }
+    .go { margin-top: 14px; height: 46px; }
+  }
+  #rotate {
+    position: fixed; inset: 0; z-index: 9; background: var(--ink); display: none;
+    flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 28px; gap: 18px;
+  }
+  #rotate.on { display: flex; }
+  #rotate .phone { width: 46px; height: 82px; border: 2px solid var(--dim); border-radius: 9px; position: relative; }
+  #rotate .phone::after { content: ""; position: absolute; left: 62px; top: 34px; width: 82px; height: 46px; border: 2px solid var(--warm); border-radius: 9px; }
+  #rotate .pair { width: 146px; height: 84px; position: relative; }
+  #rotate p { margin: 0; font-size: 17px; color: #efece5; line-height: 1.6; }
+  #rotate .turn { height: 50px; padding: 0 26px; border-radius: 10px; border: 0; background: var(--warm); color: #2a1c05; font: inherit; font-size: 16px; font-weight: 500; }
+  #rotate .skip { background: none; border: 0; color: var(--dim); font: inherit; font-size: 13px; text-decoration: underline; padding: 8px; }
 </style>
 </head>
 <body>
@@ -103,12 +123,12 @@
   <section id="start">
     <div class="card">
       <p class="brand">복지니</p>
-      <h1>시선 놀이<small>시험판</small></h1>
+      <h1>시선 놀이<small>시험판 2</small></h1>
       <p class="maker">제작 최어진 · 무단 수정·재배포 금지</p>
       <ol class="how">
         <li><b>1</b><span>화면을 아이 얼굴 앞에 둡니다.</span></li>
         <li><b>2</b><span>카메라를 켜고, 작은 미리보기에 아이 얼굴이 잡히는지 봅니다.</span></li>
-        <li><b>3</b><span>아이가 화면을 볼 때 ‘가운데’ 맞추기를 누릅니다.</span></li>
+        <li><b>3</b><span>얼굴이 처음 잡힐 때 보는 곳이 가운데가 됩니다. 어긋나면 ‘가운데’를 누릅니다.</span></li>
       </ol>
       <button class="go" id="go" type="button">카메라 켜기</button>
       <p class="err" id="err" role="alert"></p>
@@ -132,15 +152,27 @@
     <button type="button" id="calR" hidden>오른쪽</button>
   </div>
   <div class="grp" id="tolGrp"><span>범위</span>
-    <button type="button" data-tol="0.34" aria-pressed="false">넓게</button>
-    <button type="button" data-tol="0.22" aria-pressed="true">보통</button>
-    <button type="button" data-tol="0.13" aria-pressed="false">좁게</button>
+    <button type="button" data-tol="0.22" aria-pressed="false">넓게</button>
+    <button type="button" data-tol="0.13" aria-pressed="true">보통</button>
+    <button type="button" data-tol="0.07" aria-pressed="false">좁게</button>
+  </div>
+  <div class="grp" id="sensGrp" style="display:none"><span>민감도</span>
+    <button type="button" data-sens="0.1" aria-pressed="false">보통</button>
+    <button type="button" data-sens="0.065" aria-pressed="true">높게</button>
+    <button type="button" data-sens="0.04" aria-pressed="false">아주 높게</button>
   </div>
   <div class="grp">
     <button type="button" id="rot">카메라 돌리기 0°</button>
     <button type="button" id="pvBtn" aria-pressed="true">미리보기</button>
     <button type="button" id="snd" aria-pressed="true">소리</button>
   </div>
+</div>
+
+<div id="rotate" role="dialog" aria-label="가로 화면 안내">
+  <div class="pair"><div class="phone"></div></div>
+  <p>휴대폰을 가로로 돌려 주세요.</p>
+  <button type="button" class="turn" id="turnBtn">가로로 바꾸기</button>
+  <button type="button" class="skip" id="skipBtn">세로로 계속하기</button>
 </div>
 
 <video id="cam" playsinline muted style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"></video>
@@ -523,8 +555,8 @@ P("FACEMESH_TESSELATION",[[127,34],[34,139],[139,127],[11,0],[0,37],[37,11],[232
   var work = document.createElement('canvas'), wctx = work.getContext('2d');
 
   var S = {
-    running: false, mode: 1, rot: 0, tol: 0.22, sound: true, preview: true,
-    face: false, lastFaceAt: 0, h: 0, hS: 0, open: 0, hasH: false,
+    running: false, mode: 1, rot: 0, tol: 0.13, sens: 0.065, centerState: 0, sound: true, preview: true, allowPortrait: false,
+    face: false, lastFaceAt: 0, lastEyesAt: 0, lastHAt: 0, h: 0, hS: 0, open: 0, hasH: false,
     c: 0, calL: null, calR: null,
     look: 0, left: 0, right: 0,
     tLook: 0, tLeft: 0, tRight: 0,
@@ -619,27 +651,36 @@ P("FACEMESH_TESSELATION",[[127,34],[34,139],[139,127],[11,0],[0,37],[37,11],[232
     }
     var now = performance.now();
     if (best) {
-      S.face = true; S.lastFaceAt = now; S.h = best.h; S.open = best.open;
-      S.hS = S.hasH ? S.hS + (best.h - S.hS) * 0.3 : best.h;
-      S.hasH = true; S.points = best.pts; S.eyeX = best.eyeX; S.yawX = best.yawX;
-      if (cal.on) cal.buf.push(best.h);
+      S.face = true; S.lastFaceAt = now; S.open = best.open; S.points = best.pts;
+      /* 눈을 감은 순간(깜빡임)의 값은 버리고, 최근 3개 가운데값을 천천히 따라간다. */
+      if (best.open > OPEN_MIN) {
+        hist.push(best.h); if (hist.length > 3) hist.shift();
+        var srt = hist.slice().sort(function (x, y) { return x - y; }), m = srt[Math.floor(srt.length / 2)];
+        var dtH = S.lastHAt ? Math.min(0.5, (now - S.lastHAt) / 1000) : 0;
+        S.hS = S.hasH ? S.hS + (m - S.hS) * (1 - Math.exp(-dtH / TAU)) : m;
+        S.hasH = true; S.lastHAt = now; S.lastEyesAt = now;
+        S.h = best.h; S.eyeX = best.eyeX; S.yawX = best.yawX;
+        if (cal.on) cal.buf.push(best.h);
+        /* 얼굴이 처음 잡히면 그때 보는 곳을 '가운데'로 삼는다. */
+        if (S.centerState === 0 && !cal.on) { S.centerState = 1; calibrate('c', true); }
+      }
     } else if (now - S.lastFaceAt > 400) {
-      S.face = false; S.points = null; S.hasH = false;
+      S.face = false; S.points = null; S.hasH = false; hist.length = 0; S.lastHAt = 0;
     }
     decide();
   }
 
-  var OPEN_MIN = 0.12, SIDE_DEFAULT = 0.14;
+  var OPEN_MIN = 0.12, TAU = 0.3, BLINK_GRACE = 350, hist = [];
   function sideScore() {
     if (S.calL !== null && S.calR !== null && Math.abs(S.calL - S.calR) > 0.02) {
       return (S.hS - (S.calL + S.calR) / 2) / ((S.calL - S.calR) / 2);
     }
     if (S.calL !== null && Math.abs(S.calL - S.c) > 0.02) return (S.hS - S.c) / (S.calL - S.c);
     if (S.calR !== null && Math.abs(S.calR - S.c) > 0.02) return -(S.hS - S.c) / (S.calR - S.c);
-    return (S.hS - S.c) / SIDE_DEFAULT;
+    return (S.hS - S.c) / S.sens;
   }
   function decide() {
-    var eyesOk = S.face && S.open > OPEN_MIN, label = 'none';
+    var eyesOk = S.face && S.hasH && performance.now() - S.lastEyesAt < BLINK_GRACE, label = 'none';
     S.tLook = 0; S.tLeft = 0; S.tRight = 0;
     if (S.face) {
       label = 'away';
@@ -657,19 +698,19 @@ P("FACEMESH_TESSELATION",[[127,34],[34,139],[139,127],[11,0],[0,37],[37,11],[232
 
   /* ---------- 맞추기 (선생님이 대신) ---------- */
   var cal = { on: false, buf: [], which: null };
-  function calibrate(which) {
+  function calibrate(which, auto) {
     if (cal.on) return;
-    if (!S.face) { toast('얼굴이 안 잡혀요. 미리보기를 확인해 주세요.'); return; }
+    if (!S.face) { if (auto) S.centerState = 0; else toast('얼굴이 안 잡혀요. 미리보기를 확인해 주세요.'); return; }
     cal.on = true; cal.buf = []; cal.which = which;
-    toast('맞추는 중…');
+    if (!auto) toast('맞추는 중…');
     setTimeout(function () {
       cal.on = false;
       var b = cal.buf.slice().sort(function (x, y) { return x - y; });
-      if (b.length < 4) { toast('얼굴이 안 잡혀서 못 맞췄어요.'); return; }
+      if (b.length < 4) { if (auto) S.centerState = 0; else toast('얼굴이 안 잡혀서 못 맞췄어요.'); return; }
       var v = b[Math.floor(b.length / 2)];
-      if (which === 'c') S.c = v; else if (which === 'l') S.calL = v; else S.calR = v;
-      toast({ c: '가운데', l: '왼쪽', r: '오른쪽' }[which] + '을 맞췄어요.');
-    }, 1000);
+      if (which === 'c') { S.c = v; S.centerState = 2; } else if (which === 'l') S.calL = v; else S.calR = v;
+      toast(auto ? '가운데를 자동으로 맞췄어요.' : { c: '가운데', l: '왼쪽', r: '오른쪽' }[which] + '을 맞췄어요.');
+    }, auto ? 1500 : 1000);
   }
   var toastTimer = 0;
   function toast(msg) {
@@ -742,7 +783,7 @@ P("FACEMESH_TESSELATION",[[127,34],[34,139],[139,127],[11,0],[0,37],[37,11],[232
       ctx.fillStyle = rgba('#fff3d6', 0.9 * L); ctx.beginPath(); ctx.arc(x, y, r * 0.42, 0, Math.PI * 2); ctx.fill();
     } else {
       var y2 = H / 2, a = S.left, b = S.right;
-      var side = Math.max(W * 0.2, base * 0.23);
+      var side = Math.max(W * 0.14, base * 0.22);
       var rl = base * (0.1 + 0.1 * a) * (1 + (breathe - 1) * a), xl = side;
       glow(xl, y2, rl, '#2fb48a', a);
       ctx.fillStyle = rgba('#2fb48a', 0.3 + 0.7 * a); ctx.beginPath(); ctx.arc(xl, y2, rl, 0, Math.PI * 2); ctx.fill();
@@ -822,8 +863,26 @@ P("FACEMESH_TESSELATION",[[127,34],[34,139],[139,127],[11,0],[0,37],[37,11],[232
     return '카메라를 켜지 못했어요.\n' + (e && e.message ? e.message : e);
   }
 
+  /* ---------- 휴대폰은 가로로 ---------- */
+  var coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  function isPortrait() { return window.innerHeight > window.innerWidth; }
+  function goLandscape() {
+    var el = document.documentElement, p = null;
+    try { p = el.requestFullscreen ? el.requestFullscreen() : (el.webkitRequestFullscreen ? el.webkitRequestFullscreen() : null); } catch (e) {}
+    return Promise.resolve(p).catch(function () {}).then(function () {
+      if (screen.orientation && screen.orientation.lock) return screen.orientation.lock('landscape').catch(function () {});
+    }).then(function () { setTimeout(checkRotate, 400); });
+  }
+  function checkRotate() {
+    $('rotate').classList.toggle('on', coarse && S.running && !S.allowPortrait && isPortrait());
+    fit();
+  }
+  window.addEventListener('resize', checkRotate);
+  window.addEventListener('orientationchange', function () { setTimeout(checkRotate, 300); if (S.centerState === 2) S.centerState = 0; });
+
   function start() {
     var go = $('go'); go.disabled = true; go.textContent = '준비하는 중…'; $('err').textContent = '';
+    if (coarse) goLandscape();
     if (!audio) { try { initAudio(); } catch (e) {} } else if (audio.state === 'suspended') audio.resume();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       fail('이 브라우저에서는 카메라를 쓸 수 없어요.\n크롬이나 엣지로 열어 주세요.'); return;
@@ -837,7 +896,7 @@ P("FACEMESH_TESSELATION",[[127,34],[34,139],[139,127],[11,0],[0,37],[37,11],[232
       .then(function () {
         if (missing.length) throw new Error('이 브라우저는 오래돼서 얼굴 인식을 돌릴 수 없어요. 크롬이나 엣지를 최신으로 올려 주세요.');
         $('start').hidden = true; $('bar').hidden = false; $('preview').hidden = !S.preview;
-        fit(); S.running = true; lastT = performance.now();
+        fit(); S.running = true; lastT = performance.now(); checkRotate();
         try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(function () {}); } catch (e) {}
         requestAnimationFrame(loop);
       })
@@ -852,8 +911,17 @@ P("FACEMESH_TESSELATION",[[127,34],[34,139],[139,127],[11,0],[0,37],[37,11],[232
     S.mode = m;
     $('m1').setAttribute('aria-pressed', m === 1); $('m2').setAttribute('aria-pressed', m === 2);
     $('calL').hidden = m !== 2; $('calR').hidden = m !== 2; $('tolGrp').style.display = m === 1 ? '' : 'none';
+    $('sensGrp').style.display = m === 2 ? '' : 'none';
     decide();
   }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-sens]'), function (b) {
+    b.addEventListener('click', function () {
+      S.sens = parseFloat(b.getAttribute('data-sens'));
+      Array.prototype.forEach.call(document.querySelectorAll('[data-sens]'), function (o) { o.setAttribute('aria-pressed', o === b); });
+    });
+  });
+  $('turnBtn').addEventListener('click', goLandscape);
+  $('skipBtn').addEventListener('click', function () { S.allowPortrait = true; checkRotate(); });
   $('go').addEventListener('click', start);
   $('m1').addEventListener('click', function () { setMode(1); });
   $('m2').addEventListener('click', function () { setMode(2); });
@@ -868,7 +936,7 @@ P("FACEMESH_TESSELATION",[[127,34],[34,139],[139,127],[11,0],[0,37],[37,11],[232
   });
   $('rot').addEventListener('click', function () {
     S.rot = (S.rot + 90) % 360; $('rot').textContent = '카메라 돌리기 ' + S.rot + '°';
-    S.hasH = false;
+    S.hasH = false; hist.length = 0; S.lastHAt = 0; if (S.centerState === 2) S.centerState = 0;
   });
   $('pvBtn').addEventListener('click', function () {
     S.preview = !S.preview; $('pvBtn').setAttribute('aria-pressed', S.preview); $('preview').hidden = !S.preview;
